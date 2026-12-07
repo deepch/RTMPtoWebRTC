@@ -7,7 +7,7 @@
     "H264_AAC": {
       "on_demand": false,
       "disable_audio": true,
-      "url": "rtmp://171.25.232.136/5090ea43a82340e0b6ee75a5c41e08c4"
+      "url": "rtmp://127.0.0.1:1935/live/stream"
     }
   }
 }
