@@ -1,89 +1,209 @@
+**English** · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [日本語](README.ja.md) · [Deutsch](README.de.md)
+
 # RTMPtoWebRTC
 
-RTMP Stream to WebBrowser over WebRTC based on Pion (full native! not using ffmpeg or gstreamer).
+Watch an RTMP stream in a browser over WebRTC. One small Go binary, no ffmpeg,
+no GStreamer, no transcoding: H.264/H.265 from the publisher goes to the browser as is,
+with sub-second latency.
 
-**Note:** [RTSPtoWeb](https://github.com/deepch/RTSPtoWeb) is an improved service that provides the same functionality, an improved API, and supports even more protocols. *RTSPtoWeb is recommended over using this service.*
+> For HLS, MSE, a REST API and more protocols see
+> [RTSPtoWeb](https://github.com/deepch/RTSPtoWeb).
 
+- **Instant start.** Always-on streams keep their last GOP, so a new
+  viewer gets a picture in a fraction of a second.
+- **H.264 and H.265** video, **G.711 and Opus** audio, passed through
+  without transcoding. The source is RTMP or RTMPS (TCP).
+- **One port for the internet.** `webrtc_port` puts all media on one UDP
+  and TCP port; TURN for the strictest networks.
+- **Grid, embed, mobile.** All streams on one page, a bare player for
+  iframes, a layout that works on phones.
+- **Small.** One static binary with the UI inside, no cgo, no ffmpeg.
 
-if you need RTSPtoWSMP4f use https://github.com/deepch/RTSPtoWSMP4f
+| Guide | Architecture | API |
+|---|---|---|
+| [install, network recipes, UI, embedding, troubleshooting](doc/guide.md) | [diagrams of the data flow, lifecycle and timeouts](doc/architecture.md) | [signalling endpoints with examples](doc/api.md) |
 
+## Quick start
 
-![RTMPtoWebRTC image](doc/demo4.png)
+Requires Go 1.26 or newer (the official toolchain, not gccgo).
 
-### Download Source
+```bash
+git clone https://github.com/deepch/RTMPtoWebRTC
+cd RTMPtoWebRTC
+# put your RTMP play URL into config.json
+go run .
+```
 
-1. Download source
-   ```bash 
-   $ git clone https://github.com/deepch/RTMPtoWebRTC  
-   ```
-3. CD to Directory
-   ```bash
-    $ cd RTMPtoWebRTC/
-   ```
-4. Test Run
-   ```bash
-    $ GO111MODULE=on go run *.go
-   ```
-5. Open Browser
-    ```bash
-    open web browser http://127.0.0.1:8083 work chrome, safari, firefox
-    ```
+Open <http://127.0.0.1:8083>. The web UI is embedded into the binary, so a
+built binary runs from any directory:
+
+```bash
+CGO_ENABLED=0 go build -o rtmptowebrtc .
+./rtmptowebrtc -config /etc/rtmptowebrtc.json
+```
+
+Docker:
+
+```bash
+docker build -t rtmptowebrtc .
+docker run --network host -v $PWD/config.json:/app/config.json rtmptowebrtc
+```
+
+WebRTC media goes over UDP ports picked at runtime, so with Docker use
+`--network host`, or put every viewer on one port with `webrtc_port`, publish
+it (`-p 8443:8443/udp -p 8443:8443/tcp`) and put the host's IP into
+`ice_candidates`.
+
+## How it works
+
+```mermaid
+flowchart LR
+    pub["RTMP server"] -- "RTMP" --> hub["relay.Hub<br/>one session per stream"]
+    hub --> gop[("GOP cache")]
+    gop --> p1["WebRTC peer"] -- "SRTP" --> b1["browser"]
+    gop --> p2["WebRTC peer"] -- "SRTP" --> b2["browser"]
+```
+
+1. The player page asks `GET /stream/codec/{name}` which tracks the stream
+   has. This starts an on-demand stream and waits for its codecs (for H.264,
+   until SPS and PPS are known).
+2. The browser sends its SDP offer to `POST /stream/receiver/{name}`. The
+   server answers; once the peer is connected it subscribes a viewer to the
+   stream and starts copying packets into the WebRTC peer.
+3. A viewer of an always-on stream starts at the newest key frame (the
+   stream keeps its last GOP), so the picture shows at once; an on-demand
+   stream starts at the next key frame. A viewer that falls behind
+   loses packets and resumes at the next key frame, so it never shows a
+   broken picture and never slows down other viewers.
+4. When the browser goes away the peer is closed and the viewer released.
+   An on-demand stream disconnects from the publisher when it has had no
+   viewers for 20 s; an always-on stream reconnects forever.
+
+[doc/architecture.md](doc/architecture.md) has the sequence, lifecycle and
+network diagrams.
+
+The code is three packages:
+
+| Package | Job |
+|---|---|
+| `internal/config` | `config.json`: parse, defaults, validation |
+| vdk `av/relay` | reconnects and fan-out to viewers (vdk `av/pubsub`). The default dialer is RTSP, so this process passes its own |
+| `internal/server` | pages, signalling API, CORS, RTMP play sessions (vdk `format/rtmp`), packets → vdk `webrtcv4` muxer |
+
+`main.go` wires them together and handles flags and shutdown.
+
+This process **plays** an RTMP URL. It does not accept publishers. Point
+`url` at an RTMP server (mediamtx, nginx-rtmp, SRS) that the encoder
+publishes to.
 
 ## Configuration
 
-### Edit file config.json
-
-format:
-
-```bash
+```json
 {
   "server": {
-    "http_port": ":8083"
+    "http_port": ":8083",
+    "ice_servers": ["stun:stun.l.google.com:19302"],
+    "ice_username": "",
+    "ice_credential": "",
+    "ice_candidates": [],
+    "webrtc_port": 0,
+    "webrtc_port_min": 0,
+    "webrtc_port_max": 0,
+    "cross_origin_domains": []
   },
   "streams": {
-    "demo1": {
-      "on_demand" : false
-      "url": "rtmp://170.93.143.139/rtplive/470011e600ef003a004ee33696235daa"
-    },
-    "demo2": {
-      "on_demand" : true
-      "url": "rtmp://admin:admin123@10.128.18.224/mpeg4"
-    },
-    "demo3": {
-      "on_demand" : false
-      "url": "rtmp://170.93.143.139/rtplive/470011e600ef003a004ee33696235daa"
+    "garage": {
+      "url": "rtmp://user:password@192.168.1.10:1935/live/garage",
+      "on_demand": true,
+      "disable_audio": false,
+      "max_viewers": 0,
+      "debug": false
     }
   }
 }
 ```
 
-## Livestreams
+| Key | Meaning |
+|---|---|
+| `http_port` | listen address, `:8083` or `127.0.0.1:8083` |
+| `ice_servers` | STUN/TURN URLs. They are used by the server **and** sent to the player, so a TURN server only has to be set here |
+| `ice_username`, `ice_credential` | TURN credentials |
+| `ice_candidates` | public IPs to announce (Docker bridge, cloud VM, 1:1 NAT) |
+| `webrtc_port` | one port for every viewer, UDP and TCP (ICE-TCP, for networks that block UDP). The one port to forward on a router or publish from Docker. Not together with the range |
+| `webrtc_port_min`, `webrtc_port_max` | UDP port range for media, both or none, min < max |
+| `cross_origin_domains` | origins allowed by CORS. Empty: any origin, without credentials |
+| `url` | `rtmp://` or `rtmps://` play URL. Percent-encode special characters in the password (`@` → `%40`). `rtmps` defaults to port 443 when the port is omitted. Shapes: [guide](doc/guide.md#stream-urls) |
+| `on_demand` | connect to the RTMP server only while somebody watches |
+| `disable_audio` | do not set up the audio track. RTMP audio is often AAC, which a browser cannot play; video is still offered |
+| `max_viewers` | browsers watching at once, 0 for no limit; more get 429 |
+| `udp` | accepted, ignored. RTMP is TCP |
+| `insecure_tls` | `rtmps://`: accept the server's self-signed certificate |
+| `debug` | log the RTMP command dialogue. vdk `format/rtmp` has one process-wide flag |
 
-Use option ``` "on_demand": false ``` otherwise you will get choppy jerky streams and performance issues when multiple clients connect. 
+Unknown keys are reported at start-up. Without a config file the server
+starts with flags: `-listen :8083 -udp_min 50000 -udp_max 50100
+-ice_server stun:...`. `-config path` selects the file.
+
+## HTTP API
+
+| Request | Answer |
+|---|---|
+| `GET /` | redirect to the first stream's player |
+| `GET /stream/player/{name}` | player page; `?embed=1` is the bare player for an `<iframe>` |
+| `GET /grid` | every stream on one page; `?streams=a,b` picks some |
+| `GET /stream/codec/{name}` | `[{"Type":"video"},{"Type":"audio"}]`, one entry per playable track |
+| `POST /stream/receiver/{name}` form `data` = base64 SDP offer | base64 SDP answer |
+| `POST /stream` form `url`, `sdp64` | `{"tracks":["video"],"sdp64":"..."}` for any RTMP URL |
+
+Details, error codes and a browser example: [doc/api.md](doc/api.md).
+
+Errors come back with a status code and a message: 404 unknown stream,
+400 bad offer, 415 no playable track, 502 the RTMP server is not reachable
+(with the dial error). To embed a stream in your own page, add one transceiver
+per track from `/stream/codec`, send the offer to `/stream/receiver` and set
+the answer, as [`web/static/js/app.js`](web/static/js/app.js) does.
+
+`POST /stream` connects to whatever URL the client sends. Do not expose it to
+untrusted networks.
 
 ## Limitations
 
-Video Codecs Supported: H264
+- **Codecs.** Video: H.264, H.265. Audio: PCMA (G.711 A-law), PCMU (G.711
+  µ-law), Opus. AAC, MP3, MJPEG need transcoding and are skipped; a stream
+  without a playable track answers 415. Most RTMP publishers send H.264 + AAC:
+  the picture plays, the audio does not. Switch the publisher to G.711 or Opus,
+  or put a transcoder (mediamtx + ffmpeg) in front.
+- **H.265 needs browser support.** Chrome/Edge (hardware decoder) and
+  Safari play H.265 over WebRTC; Firefox does not and gets audio only, or
+  an error if the stream has no audio. The publisher must send Enhanced RTMP
+  (hvc1). Use H.264 for every browser.
+- **H.264 profile.** Browsers decode 4:2:0 only; encode without B-frames
+  (`-profile:v baseline -bf 0 -pix_fmt yuv420p` in ffmpeg).
+- **RTMP is TCP.** There is no RTP-over-UDP mode. `udp` in the config is
+  ignored. TLS is `rtmps://`.
+- **Codec probe.** vdk's FLV prober does not treat `onMetaData` as "codecs
+  known", so the first answer waits until about 20 media tags have arrived.
+  A live publisher passes that in under a second.
+- **Network.** WebRTC needs a UDP path between the browser and the server.
+  Over the internet, behind NAT or in Docker you need STUN, often TURN, or
+  `webrtc_port` forwarded on the router plus the public IP in
+  `ice_candidates`.
 
-Audio Codecs Supported: pcm alaw and pcm mulaw 
+[doc/issues.md](doc/issues.md) lists what this version covers, including what
+is missing in [vdk](https://github.com/deepch/vdk).
 
-## Team
+## Development
 
-Deepch - https://github.com/deepch streaming developer
+```bash
+go test -race -short ./...   # unit tests
+go test -race ./...          # plus the WebRTC end-to-end tests
+```
 
-Dmitry - https://github.com/vdalex25 web developer
+The end-to-end tests run a real pion WebRTC client against the server,
+also over the single `webrtc_port`, UDP and TCP. The RTMP dialer is tested
+against an in-process publisher, not a camera.
 
-Now test work on (chrome, safari, firefox) no MAC OS
+## License
 
-## Other Example
-
-Examples of working with video on golang
-
-- [RTSPtoWeb](https://github.com/deepch/RTSPtoWeb)
-- [RTMPtoWebRTC](https://github.com/deepch/RTMPtoWebRTC)
-- [RTSPtoWSMP4f](https://github.com/deepch/RTSPtoWSMP4f)
-- [RTSPtoImage](https://github.com/deepch/RTSPtoImage)
-- [RTSPtoHLS](https://github.com/deepch/RTSPtoHLS)
-- [RTSPtoHLSLL](https://github.com/deepch/RTSPtoHLSLL)
-
-[![paypal.me/AndreySemochkin](https://ionicabizau.github.io/badges/paypal.svg)](https://www.paypal.me/AndreySemochkin) - You can make one-time donations via PayPal. I'll probably buy a ~~coffee~~ tea. :tea:
+MIT. Authors: [deepch](https://github.com/deepch) (streaming),
+[vdalex25](https://github.com/vdalex25) (web).
