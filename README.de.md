@@ -1,6 +1,14 @@
-[English](README.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [日本語](README.ja.md) · **Deutsch**
+[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · **Deutsch** · [Français](README.fr.md) · [日本語](README.ja.md)
 
 # RTMPtoWebRTC
+
+[![Go 1.26.0](https://img.shields.io/badge/Go-1.26.0-007d9c)](go.mod) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[Anleitung](doc/guide.md) · [API](doc/api.md) · [Konfiguration](config.json) · [Compose](doc/compose.yaml) · [Downloads v1.0.0](https://github.com/deepch/RTMPtoWebRTC/releases/tag/v1.0.0) (`./rtmptowebrtc -version`)
+
+**Medienfluss** · RTMP → WebRTC · H.264 / H.265 · G.711 / Opus
+
+Verteilen Sie eine vorhandene RTMP-Wiedergabequelle an mehrere Browser.
 
 Einen RTMP-Strom im Browser über WebRTC ansehen. Eine kleine Go-Datei, ohne
 ffmpeg, ohne GStreamer, ohne Umkodieren: H.264/H.265 vom Publisher kommt
@@ -112,7 +120,7 @@ Encoder sendet.
   },
   "streams": {
     "garage": {
-      "url": "rtmp://user:password@192.168.1.10:1935/live/garage",
+      "url": "rtmp://127.0.0.1:1935/live/garage",
       "on_demand": true,
       "disable_audio": false,
       "max_viewers": 0,
@@ -201,3 +209,71 @@ selben Prozess geprüft, nicht gegen eine Kamera.
 
 MIT. Autoren: [deepch](https://github.com/deepch) (Streaming),
 [vdalex25](https://github.com/vdalex25) (Web).
+
+## Lokaler Start · Go 1.26.0+
+
+Verwenden Sie eine eigene Testquelle. Speichern Sie Zugangsdaten außerhalb des Repositorys. Starten Sie jeweils nur einen Server. Ersetzen Sie die Beispieladresse vor der Freigabe durch Ihre eigene Quelle.
+
+```sh
+git clone https://github.com/deepch/RTMPtoWebRTC.git
+cd RTMPtoWebRTC
+go run . -config config.json
+```
+
+### Konfiguration · [config.json](config.json)
+
+```json
+{
+  "server": {
+    "http_port": ":8083",
+    "ice_servers": [
+      "stun:stun.l.google.com:19302"
+    ]
+  },
+  "streams": {
+    "H264_AAC": {
+      "on_demand": false,
+      "disable_audio": true,
+      "url": "rtmp://127.0.0.1:1935/demo"
+    }
+  }
+}
+```
+
+[MediaMTX](https://github.com/bluenviron/mediamtx) + FFmpeg · localhost
+
+```sh
+ffmpeg -re -f lavfi -i testsrc2=size=640x360:rate=25 -c:v libx264 -bf 0 -g 25 -f flv rtmp://127.0.0.1:1935/demo
+```
+
+Öffnen Sie die unten angegebene Seite. Prüfen Sie bei fehlendem Bild das erste Schlüsselbild, die Codec-Unterstützung und die Firewall.
+
+<http://127.0.0.1:8083/stream/player/H264_AAC> · [API](doc/api.md) `GET /stream/codec/H264_AAC`
+
+Verwenden Sie H.264 mit kurzen Schlüsselbildabständen. Prüfen Sie bei WebRTC auch dann ICE, wenn HTTP funktioniert.
+
+### Docker Compose · Linux
+
+Bauen Sie das Image lokal. Das Compose-Beispiel nutzt unter Linux das Hostnetzwerk. Verwenden Sie ein privates Netz.
+
+```sh
+docker compose -f doc/compose.yaml up --build
+```
+
+Im Container verweist die Loopback-Adresse auf den Container selbst. Für eine Quelle auf dem Host tragen Sie eine erreichbare Adresse in eine private Konfigurationskopie ein.
+
+Setzen Sie im Bridge-Modus diese Felder unter server und tragen Sie eine erreichbare Hostadresse in ice_candidates ein. `webrtc_port=8443`.
+
+```sh
+docker build -t rtmptowebrtc:local .
+docker run --rm -p 8083:8083 -p 8443:8443/udp -p 8443:8443/tcp -v "$PWD/config.json:/app/config.json:ro" rtmptowebrtc:local
+```
+
+### Entwicklung
+
+```sh
+go test -short ./...
+python3 .github/check_docs.py
+```
+
+Verwandte Projekte · [RTSPtoWeb](https://github.com/deepch/RTSPtoWeb) · [RTSPtoWebRTC](https://github.com/deepch/RTSPtoWebRTC) · [vdk](https://github.com/deepch/vdk) · [MIT](LICENSE)

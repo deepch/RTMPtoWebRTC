@@ -1,6 +1,14 @@
-[English](README.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · **日本語** · [Deutsch](README.de.md)
+[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · **日本語**
 
 # RTMPtoWebRTC
+
+[![Go 1.26.0](https://img.shields.io/badge/Go-1.26.0-007d9c)](go.mod) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[ガイド](doc/guide.md) · [API](doc/api.md) · [設定](config.json) · [Compose](doc/compose.yaml) · [ダウンロード v1.0.0](https://github.com/deepch/RTMPtoWebRTC/releases/tag/v1.0.0) (`./rtmptowebrtc -version`)
+
+**メディアの流れ** · RTMP → WebRTC · H.264 / H.265 · G.711 / Opus
+
+Pull an existing RTMP playback URL and share it with browser viewers.
 
 RTMP をブラウザで WebRTC 再生します。小さな Go のバイナリ一つで、ffmpeg も
 GStreamer もトランスコードも使いません。配信元の H.264/H.265 をそのまま渡し、
@@ -94,7 +102,7 @@ flowchart LR
   },
   "streams": {
     "garage": {
-      "url": "rtmp://user:password@192.168.1.10:1935/live/garage",
+      "url": "rtmp://127.0.0.1:1935/live/garage",
       "on_demand": true,
       "disable_audio": false,
       "max_viewers": 0,
@@ -166,3 +174,71 @@ go test -race ./...          # 加えて WebRTC のエンドツーエンド
 
 MIT。作者: [deepch](https://github.com/deepch)（配信）、
 [vdalex25](https://github.com/vdalex25)（ウェブ）。
+
+## ローカルで起動 · Go 1.26.0+
+
+自分のテスト用ソースを使い、認証情報はリポジトリの外に保存します。サーバーは一度に一つだけ起動します。 共有前に自分のソースのアドレスに変更します。
+
+```sh
+git clone https://github.com/deepch/RTMPtoWebRTC.git
+cd RTMPtoWebRTC
+go run . -config config.json
+```
+
+### 設定 · [config.json](config.json)
+
+```json
+{
+  "server": {
+    "http_port": ":8083",
+    "ice_servers": [
+      "stun:stun.l.google.com:19302"
+    ]
+  },
+  "streams": {
+    "H264_AAC": {
+      "on_demand": false,
+      "disable_audio": true,
+      "url": "rtmp://127.0.0.1:1935/demo"
+    }
+  }
+}
+```
+
+[MediaMTX](https://github.com/bluenviron/mediamtx) + FFmpeg · localhost
+
+```sh
+ffmpeg -re -f lavfi -i testsrc2=size=640x360:rate=25 -c:v libx264 -bf 0 -g 25 -f flv rtmp://127.0.0.1:1935/demo
+```
+
+下記のページを開きます。映像が出ない場合は最初のキーフレーム、コーデック対応、ファイアウォールを確認してください。
+
+<http://127.0.0.1:8083/stream/player/H264_AAC> · [API](doc/api.md) `GET /stream/codec/H264_AAC`
+
+キーフレーム間隔の短い H.264 を使います。WebRTC では HTTP が動作しても ICE 接続を確認してください。
+
+### Docker Compose · Linux
+
+イメージをローカルでビルドします。Compose の例は Linux のホストネットワークを使います。プライベートネットワークで実行します。
+
+```sh
+docker compose -f doc/compose.yaml up --build
+```
+
+コンテナ内のループバックはコンテナ自身を指します。ホスト上のソースには接続できるアドレスを設定ファイルのコピーに指定します。
+
+ブリッジでは server に次の項目を設定し、ice_candidates に接続可能なホストのアドレスを指定します。 `webrtc_port=8443`.
+
+```sh
+docker build -t rtmptowebrtc:local .
+docker run --rm -p 8083:8083 -p 8443:8443/udp -p 8443:8443/tcp -v "$PWD/config.json:/app/config.json:ro" rtmptowebrtc:local
+```
+
+### 開発
+
+```sh
+go test -short ./...
+python3 .github/check_docs.py
+```
+
+関連プロジェクト · [RTSPtoWeb](https://github.com/deepch/RTSPtoWeb) · [RTSPtoWebRTC](https://github.com/deepch/RTSPtoWebRTC) · [vdk](https://github.com/deepch/vdk) · [MIT](LICENSE)
