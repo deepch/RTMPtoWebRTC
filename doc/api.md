@@ -81,7 +81,7 @@ Plays any RTMP URL without configuring it. Form fields `url` and `sdp64`
 
 ```bash
 curl -X POST http://127.0.0.1:8083/stream \
-     --data-urlencode "url=rtmp://user:pass@192.168.1.10:1935/live/stream" \
+     --data-urlencode "url=rtmp://127.0.0.1:1935/live/stream" \
      --data-urlencode "sdp64=$(base64 < offer.sdp)"
 ```
 

@@ -423,3 +423,7 @@ variable).
 Still stuck? Open an issue with the *Connection log*, the server log and
 the publisher (OBS, ffmpeg, mediamtx). See [issues.md](issues.md) for what
 this version already covers.
+
+## Binary version
+
+Download the archive for your platform from [v1.0.0](https://github.com/deepch/RTMPtoWebRTC/releases/tag/v1.0.0), extract it and run `./rtmptowebrtc -version` in the extracted directory. This guide follows the default branch.
